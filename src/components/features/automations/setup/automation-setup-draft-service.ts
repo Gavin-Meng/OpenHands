@@ -17,6 +17,39 @@ import { I18nKey } from "#/i18n/declaration";
 import { getApiErrorBody } from "#/utils/api-error-message";
 import type { AutomationRun } from "#/types/automation";
 
+// There is no preset type on historical runs. Remember only the last few
+// prompt test identifiers in this tab, never the prompt or the draft body.
+const PROMPT_TESTS_KEY = "openhands-automation-prompt-tests";
+const MAX_PROMPT_TESTS = 10;
+
+export function readPromptTestKeys(): string[] {
+  try {
+    const keys: unknown = JSON.parse(
+      window.sessionStorage.getItem(PROMPT_TESTS_KEY) ?? "[]",
+    );
+    return Array.isArray(keys)
+      ? keys
+          .slice(0, MAX_PROMPT_TESTS)
+          .filter((key): key is string => typeof key === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberPromptTest(keys: string[], key: string): string[] {
+  const next = [key, ...keys.filter((item) => item !== key)].slice(
+    0,
+    MAX_PROMPT_TESTS,
+  );
+  try {
+    window.sessionStorage.setItem(PROMPT_TESTS_KEY, JSON.stringify(next));
+  } catch {
+    // Keep the in-memory snapshot even if this browser blocks storage.
+  }
+  return next;
+}
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object"
     ? (value as Record<string, unknown>)

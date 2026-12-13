@@ -55,7 +55,8 @@ import { ActiveBackendProvider } from "#/contexts/active-backend-context";
 import { server } from "#/mocks/node";
 import { http, HttpResponse } from "msw";
 import type { AutomationDraftApiResponse } from "#/manifests/types";
-import type { Automation } from "#/types/automation";
+import { AutomationRunStatus, type Automation } from "#/types/automation";
+import BashService from "#/api/bash-service/bash-service.api";
 import type { Provider } from "#/types/settings";
 
 const mockInstanceConfig = vi.hoisted(() => vi.fn());
@@ -4077,6 +4078,127 @@ describe("AutomationSetupPanel", () => {
         expect.objectContaining({ automationdraftid: "draft-2" }),
       );
     });
+
+    const pendingDraftRun = {
+      id: "pending-test",
+      automation_id: "draft-materialized-1",
+      status: AutomationRunStatus.PENDING,
+      conversation_id: null,
+      bash_command_id: null,
+      error_detail: null,
+      started_at: "2026-01-01T00:00:00.000Z",
+      completed_at: null,
+    };
+    const failedDraftRun = {
+      ...pendingDraftRun,
+      status: AutomationRunStatus.FAILED,
+      bash_command_id: "cmd-1",
+      completed_at: "2026-01-01T00:00:01.000Z",
+    };
+    it("remembers only the dispatched prompt test when pending runs finish after a reload", async () => {
+      mockSavedDraftEcho();
+      const run = pendingDraftRun;
+      const failed = failedDraftRun;
+      vi.mocked(AutomationService.dispatchServerDraft).mockResolvedValueOnce(
+        run,
+      );
+      vi.mocked(AutomationService.listAutomationRuns)
+        .mockResolvedValueOnce({ runs: [run], total: 1 })
+        .mockResolvedValueOnce({
+          runs: [
+            { ...failed, id: "unknown-test", bash_command_id: "cmd-2" },
+            failed,
+          ],
+          total: 2,
+        });
+      const user = userEvent.setup();
+      const conversationId = "conv-reload-pending";
+      const first = renderPanel(undefined, conversationId);
+      await saveDraftAndWaitForTest(user);
+      await user.click(screen.getByTestId("automation-setup-test"));
+      await waitFor(() =>
+        expect(AutomationService.listAutomationRuns).toHaveBeenCalledTimes(1),
+      );
+      const label = I18nKey.AUTOMATIONS$DETAIL$NO_CONVERSATION;
+      expect(screen.queryByText(label)).not.toBeInTheDocument();
+      const [request] = vi.mocked(AutomationService.createServerDraft).mock
+        .calls[0];
+      first.unmount();
+      clearAutomationFormSession(conversationId);
+      vi.mocked(AutomationService.getServerDraft).mockResolvedValueOnce(
+        echoSavedDraft(request, {
+          materializedAutomationId: run.automation_id,
+          lastTestRunId: run.id,
+        }),
+      );
+      renderPanel(undefined, conversationId, { automationdraftid: "draft-1" });
+      await waitFor(() =>
+        expect(AutomationService.listAutomationRuns).toHaveBeenCalledTimes(2),
+      );
+      await user.click(
+        await screen.findByTestId("automation-setup-view-test-runs"),
+      );
+      const [unknown, dispatched] = await screen.findAllByTestId(
+        "automation-setup-draft-run",
+      );
+      expect(within(unknown).queryByText(label)).not.toBeInTheDocument();
+      expect(within(dispatched).getByText(label)).toBeVisible();
+    });
+
+    it.each(["prompt", "custom"] as const)(
+      "uses the dispatched %s type for failed draft runs after editing the form",
+      async (kind) => {
+        mockSavedDraftEcho();
+        if (kind === "custom") {
+          vi.mocked(AutomationService.uploadAutomationTarball)
+            .mockResolvedValueOnce("oh-internal://uploads/draft-1")
+            .mockResolvedValueOnce("oh-internal://uploads/draft-2");
+        }
+        vi.mocked(AutomationService.dispatchServerDraft).mockResolvedValueOnce(
+          pendingDraftRun,
+        );
+        vi.mocked(AutomationService.listAutomationRuns).mockResolvedValueOnce({
+          runs: [failedDraftRun],
+          total: 1,
+        });
+        const user = userEvent.setup();
+        renderPanel({ prompt: "Review every pull request", kind });
+        await saveDraftAndWaitForTest(user);
+        await user.click(screen.getByTestId("automation-setup-test"));
+        const label = I18nKey.AUTOMATIONS$DETAIL$NO_CONVERSATION;
+        const logs = { name: I18nKey.AUTOMATIONS$DETAIL$LOGS_VIEW };
+        await screen.findByRole("button", logs);
+        expect(Boolean(screen.queryByText(label))).toBe(kind === "prompt");
+
+        await user.click(
+          screen.getByTestId("automation-setup-draft-runs-back"),
+        );
+        await user.click(
+          screen.getByTestId(
+            kind === "prompt"
+              ? "automation-setup-kind-custom"
+              : "automation-setup-kind-prompt",
+          ),
+        );
+        await user.click(screen.getByTestId("automation-setup-view-test-runs"));
+
+        expect(Boolean(screen.queryByText(label))).toBe(kind === "prompt");
+        const outputs = vi
+          .spyOn(BashService, "listOutputs")
+          .mockResolvedValue([]);
+        try {
+          await user.click(screen.getByRole("button", logs));
+          expect(
+            await screen.findByRole("dialog", {
+              name: I18nKey.AUTOMATIONS$DETAIL$LOGS_TITLE,
+            }),
+          ).toBeVisible();
+          expect(outputs.mock.calls[0]?.[2]).toBe("cmd-1");
+        } finally {
+          outputs.mockRestore();
+        }
+      },
+    );
 
     it("persists then dispatches the draft on Test", async () => {
       mockSavedDraftEcho();

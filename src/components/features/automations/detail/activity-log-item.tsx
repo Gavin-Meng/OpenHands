@@ -18,6 +18,7 @@ import { buildAgentCanvasPath } from "#/utils/base-path";
 interface ActivityLogItemProps {
   run: AutomationRun;
   automation?: Automation;
+  isPromptTest?: boolean;
 }
 
 function formatRunTimestamp(dateStr: string, locale: string): string {
@@ -59,7 +60,11 @@ function formatRunCost(cost: number | null | undefined): string | null {
   return `$${cost.toFixed(4)}`;
 }
 
-export function ActivityLogItem({ run, automation }: ActivityLogItemProps) {
+export function ActivityLogItem({
+  run,
+  automation,
+  isPromptTest,
+}: ActivityLogItemProps) {
   const { t, i18n } = useTranslation("openhands");
   const hasConversation = !!run.conversation_id;
   const hasBashCommand = !!run.bash_command_id;
@@ -74,10 +79,9 @@ export function ActivityLogItem({ run, automation }: ActivityLogItemProps) {
     run.status === AutomationRunStatus.FAILED ||
     run.status === AutomationRunStatus.CANCELLED ||
     run.status === AutomationRunStatus.SKIPPED;
-  // Script runs never have a conversation; the runs section says so once
-  // instead of on every row.
+  // A failed prompt test may already have a command for logs.
   const showNoConversationLabel =
-    !hasConversation && !hasBashCommand && isTerminal;
+    !hasConversation && isTerminal && (!hasBashCommand || isPromptTest);
   const showPhase = shouldShowRunPhase(run.status);
   const [logsOpen, setLogsOpen] = useState(false);
   // The backend leaves started_at unset (epoch/zero) while a run is Pending

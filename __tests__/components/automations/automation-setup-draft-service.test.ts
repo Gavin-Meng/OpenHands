@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { HttpError } from "@openhands/typescript-client";
 import {
   extractDraftDispatchErrors,
   getDraftExecutionStatusText,
   formFromServerDraft,
+  readPromptTestKeys,
+  rememberPromptTest,
   setupDraftFromServerDraft,
 } from "#/components/features/automations/setup/automation-setup-draft-service";
 import type { AutomationSetupFormValues } from "#/api/automation-setup-types";
@@ -23,6 +25,33 @@ const detailEnvelope = {
     ],
   },
 };
+
+describe("draft prompt test history", () => {
+  it("only keeps the ten latest keys", () => {
+    let keys: string[] = [];
+    for (let i = 0; i < 12; i += 1) {
+      keys = rememberPromptTest(keys, String(i));
+    }
+    expect(readPromptTestKeys()).toEqual(
+      Array.from({ length: 10 }, (_, i) => String(11 - i)),
+    );
+  });
+
+  it("keeps the current test in memory if the browser blocks session storage", () => {
+    const storage = vi
+      .spyOn(window, "sessionStorage", "get")
+      .mockImplementation(() => {
+        throw new DOMException("Storage unavailable", "SecurityError");
+      });
+    try {
+      expect(rememberPromptTest(readPromptTestKeys(), "run-1")).toEqual([
+        "run-1",
+      ]);
+    } finally {
+      storage.mockRestore();
+    }
+  });
+});
 
 describe("extractDraftDispatchErrors", () => {
   it("reads FastAPI detail envelopes from axios draft dispatch errors", () => {

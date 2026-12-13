@@ -150,6 +150,8 @@ import {
   getResponseStatus,
   isDraftEndpointUnavailable,
   presetKindForEndpoint,
+  readPromptTestKeys,
+  rememberPromptTest,
 } from "./automation-setup-draft-service";
 import {
   buildAutomationDraftTags,
@@ -630,6 +632,7 @@ function DraftRunTestButton({
 
 function DraftRunsPage({
   runs,
+  isPromptTest,
   errors,
   isSubmitting,
   canTest,
@@ -637,6 +640,7 @@ function DraftRunsPage({
   onTest,
 }: {
   runs: AutomationRun[];
+  isPromptTest: (runId: string) => boolean;
   errors: string[];
   isSubmitting: boolean;
   canTest: boolean;
@@ -683,7 +687,7 @@ function DraftRunsPage({
               data-testid="automation-setup-draft-run"
               className={cn(index > 0 && "border-t border-border")}
             >
-              <ActivityLogItem run={run} />
+              <ActivityLogItem run={run} isPromptTest={isPromptTest(run.id)} />
             </div>
           ))}
         </div>
@@ -858,6 +862,16 @@ export function AutomationSetupPanel({
   const [serverDraft, setServerDraft] =
     useState<AutomationDraftApiResponse | null>(null);
   const [draftRuns, setDraftRuns] = useState<AutomationRun[]>([]);
+  const [promptTests, setPromptTests] = useState(readPromptTestKeys);
+  const promptTestKey = (draftId: string, runId: string) =>
+    JSON.stringify([
+      backend.id,
+      backend.connectionRevision ?? 0,
+      orgId,
+      userId,
+      draftId,
+      runId,
+    ]);
   const [isViewingDraftRuns, setIsViewingDraftRuns] = useState(false);
   const [isHydratingServerDraft, setIsHydratingServerDraft] = useState(false);
   const [saveState, setSaveState] = useState<
@@ -1956,6 +1970,11 @@ export function AutomationSetupPanel({
         materializedAutomationId,
         lastTestRunId: run.id,
       });
+      if (saved.endpoint === draftEndpoint("prompt")) {
+        setPromptTests(
+          rememberPromptTest(promptTests, promptTestKey(saved.id, run.id)),
+        );
+      }
       setDraftRuns((previous) => [
         run,
         ...previous.filter((existing) => existing.id !== run.id),
@@ -2356,6 +2375,10 @@ export function AutomationSetupPanel({
             {isViewingDraftRuns ? (
               <DraftRunsPage
                 runs={draftRuns}
+                isPromptTest={(runId) =>
+                  !!serverDraft &&
+                  promptTests.includes(promptTestKey(serverDraft.id, runId))
+                }
                 errors={draftRunPageErrors(
                   serverDraft,
                   statusMessage,
