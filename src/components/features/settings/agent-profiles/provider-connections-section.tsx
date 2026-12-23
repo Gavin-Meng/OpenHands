@@ -15,9 +15,14 @@ function ProviderConnectionsContent({ scrollToSection }: SectionProps) {
     data?.profiles ?? [],
   );
   const section = useRef<HTMLDivElement>(null);
+  // AgentsRoute remounts on navigation. Later refreshes must not steal scroll.
+  const didScroll = useRef(false);
   const { isLoading } = managerProps;
   useEffect(() => {
-    if (scrollToSection && !isLoading) section.current?.scrollIntoView();
+    if (!scrollToSection || isLoading || didScroll.current || !section.current)
+      return;
+    section.current.scrollIntoView();
+    didScroll.current = true;
   }, [scrollToSection, isLoading]);
 
   return (

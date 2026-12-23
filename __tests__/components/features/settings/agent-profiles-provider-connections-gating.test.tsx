@@ -1,3 +1,5 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import AgentProfilesService from "#/api/agent-profiles-service/agent-profiles-service.api";
 import userEvent from "@testing-library/user-event";
 import { screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -194,6 +196,81 @@ describe("provider connections gating on the agent profiles page", () => {
     await expectScroll();
     await userEvent.click(screen.getByText(target));
     await expectScroll();
+  });
+
+  it("scrolls once after stale agent profiles refresh, then leaves scrolling to the user", async ({
+    onTestFinished,
+  }) => {
+    stubBackend(localBackend, null);
+    const { useAgentProfiles, AGENT_PROFILES_QUERY_KEYS } =
+      await vi.importActual<typeof useAgentProfilesHook>(
+        "#/hooks/query/use-agent-profiles",
+      );
+    vi.mocked(useAgentProfilesHook.useAgentProfiles).mockImplementation(
+      useAgentProfiles,
+    );
+    const client = new QueryClient();
+    onTestFinished(() => client.clear());
+    const queryKey = [...AGENT_PROFILES_QUERY_KEYS.all, localBackend.id, null];
+    client.setQueryData(
+      queryKey,
+      { profiles: [], active_agent_profile_id: null },
+      { updatedAt: 1 },
+    );
+    let finish!: (name: string) => void;
+    vi.spyOn(AgentProfilesService, "listProfiles").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = (name) =>
+            resolve({
+              profiles: [
+                {
+                  id: "1",
+                  name,
+                  agent_kind: "openhands",
+                  revision: 1,
+                  llm_profile_ref: null,
+                  mcp_server_refs: [],
+                },
+              ],
+              active_agent_profile_id: null,
+            });
+        }),
+    );
+    vi.spyOn(ProviderConnectionsService, "list").mockResolvedValue([
+      providerConnection,
+    ]);
+    const scroll = vi
+      .spyOn(HTMLElement.prototype, "scrollIntoView")
+      .mockClear();
+
+    renderWithProviders(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/agents#provider-connections"]}>
+          <AgentsRoute />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByTestId("provider-connection-row");
+    const section = screen.getByTestId("provider-connections-management");
+    expect(scroll.mock.contexts).not.toContain(section);
+    finish("Refreshed agent");
+    await screen.findByTestId("agent-profile-row");
+    await waitFor(() => expect(scroll.mock.contexts).toContain(section));
+
+    // A background refetch on the same navigation must not take back scroll.
+    scroll.mockClear();
+    const refresh = client.refetchQueries({ queryKey });
+    await waitFor(() =>
+      expect(useAgentProfilesHook.useAgentProfiles).toHaveLastReturnedWith(
+        expect.objectContaining({ isFetching: true }),
+      ),
+    );
+    finish("Renamed agent");
+    await refresh;
+    await screen.findByText("Renamed agent");
+    expect(scroll.mock.contexts).not.toContain(section);
   });
 
   it("lists connections on a local backend for every user", async () => {

@@ -210,7 +210,7 @@ export function AgentProfilesLocalView({
   const { t } = useTranslation("openhands");
   const saveProfile = useSaveAgentProfile();
   const renameProfile = useRenameAgentProfile();
-  const { data: profilesData, isLoading: loadingAgents } = useAgentProfiles();
+  const { data: profilesData, isFetching: loadingAgents } = useAgentProfiles();
   const { backend } = useActiveBackend();
   const isCloud = backend.kind === "cloud";
   const localLlmProfiles = useLlmProfiles({ enabled: !isCloud });
